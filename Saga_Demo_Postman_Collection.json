@@ -1,0 +1,367 @@
+{
+	"info": {
+		"_postman_id": "12345678-1234-1234-1234-123456789abc",
+		"name": "Saga Demo - Order Management",
+		"description": "Test collection for the 8-step Create-Order Saga microservices demo.\n\nBefore testing:\n1. Run `docker compose up --build`\n2. Wait for all services to be healthy\n3. Check RabbitMQ management at http://localhost:15672 (guest/guest)\n\nServices:\n- Order Service: http://localhost:8001\n- Consumer Service: http://localhost:8002  \n- Restaurant Service: http://localhost:8003\n- Accounting Service: http://localhost:8004",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Health Checks",
+			"item": [
+				{
+					"name": "Order Service Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8001/health",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["health"]
+						}
+					}
+				},
+				{
+					"name": "Consumer Service Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8002/health",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8002",
+							"path": ["health"]
+						}
+					}
+				},
+				{
+					"name": "Restaurant Service Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8003/health",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8003",
+							"path": ["health"]
+						}
+					}
+				},
+				{
+					"name": "Accounting Service Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8004/health",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8004",
+							"path": ["health"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Happy Path Tests",
+			"item": [
+				{
+					"name": "Create Order - Happy Path",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Saga created successfully\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.true;",
+									"    pm.expect(jsonData.saga_id).to.exist;",
+									"    pm.globals.set(\"saga_id\", jsonData.saga_id);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"order_id\": \"order-12345\",\n  \"customer\": {\n    \"customer_id\": \"customer-123\",\n    \"name\": \"John Doe\"\n  },\n  \"restaurant_id\": \"restaurant-456\",\n  \"items\": [\n    {\n      \"name\": \"burger\",\n      \"price\": 12.99\n    },\n    {\n      \"name\": \"fries\",\n      \"price\": 4.50\n    }\n  ],\n  \"amount\": 17.49\n}"
+						},
+						"url": {
+							"raw": "http://localhost:8001/orders",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["orders"]
+						}
+					}
+				},
+				{
+					"name": "Check Saga Status",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Saga completed successfully\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.status).to.eql(\"succeeded\");",
+									"    pm.expect(jsonData.steps).to.have.lengthOf(5); // 5 steps executed",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8001/sagas/{{saga_id}}",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["sagas", "{{saga_id}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Failure Path Tests",
+			"item": [
+				{
+					"name": "Create Order - Consumer Failure",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Saga failed as expected\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.false;",
+									"    pm.expect(jsonData.reason).to.include(\"consumer\");",
+									"    pm.globals.set(\"failed_saga_id\", jsonData.saga_id);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"order_id\": \"order-fail-consumer\",\n  \"customer\": {\n    \"customer_id\": \"customer-123\"\n  },\n  \"restaurant_id\": \"restaurant-456\",\n  \"items\": [\n    {\n      \"name\": \"burger\",\n      \"price\": 12.99\n    }\n  ],\n  \"amount\": 12.99,\n  \"simulate_failure\": \"consumer\"\n}"
+						},
+						"url": {
+							"raw": "http://localhost:8001/orders",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["orders"]
+						}
+					}
+				},
+				{
+					"name": "Create Order - Restaurant Failure",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Saga failed and compensated\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.false;",
+									"    pm.expect(jsonData.reason).to.include(\"restaurant\");",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"order_id\": \"order-fail-restaurant\",\n  \"customer\": {\n    \"customer_id\": \"customer-123\"\n  },\n  \"restaurant_id\": \"restaurant-456\",\n  \"items\": [\n    {\n      \"name\": \"burger\",\n      \"price\": 12.99\n    }\n  ],\n  \"amount\": 12.99,\n  \"simulate_failure\": \"restaurant\"\n}"
+						},
+						"url": {
+							"raw": "http://localhost:8001/orders",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["orders"]
+						}
+					}
+				},
+				{
+					"name": "Create Order - Accounting Failure",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Saga failed and compensated\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.false;",
+									"    pm.expect(jsonData.reason).to.include(\"authorization\");",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"order_id\": \"order-fail-accounting\",\n  \"customer\": {\n    \"customer_id\": \"customer-123\"\n  },\n  \"restaurant_id\": \"restaurant-456\",\n  \"items\": [\n    {\n      \"name\": \"burger\",\n      \"price\": 12.99\n    }\n  ],\n  \"amount\": 12.99,\n  \"simulate_failure\": \"accounting\"\n}"
+						},
+						"url": {
+							"raw": "http://localhost:8001/orders",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["orders"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Saga Inspection",
+			"item": [
+				{
+					"name": "List All Sagas",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8001/sagas",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["sagas"]
+						}
+					}
+				},
+				{
+					"name": "Get Failed Saga Details",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:8001/sagas/{{failed_saga_id}}",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["sagas", "{{failed_saga_id}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Load Testing",
+			"item": [
+				{
+					"name": "Create Multiple Orders",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Generate random order data",
+									"const customerIds = ['customer-001', 'customer-002', 'customer-003'];",
+									"const restaurantIds = ['restaurant-101', 'restaurant-102', 'restaurant-103'];",
+									"const items = [",
+									"    {name: 'burger', price: 12.99},",
+									"    {name: 'pizza', price: 18.50},",
+									"    {name: 'salad', price: 9.99},",
+									"    {name: 'pasta', price: 14.75}",
+									"];",
+									"",
+									"const randomCustomer = customerIds[Math.floor(Math.random() * customerIds.length)];",
+									"const randomRestaurant = restaurantIds[Math.floor(Math.random() * restaurantIds.length)];",
+									"const randomItem = items[Math.floor(Math.random() * items.length)];",
+									"",
+									"pm.globals.set('random_customer', randomCustomer);",
+									"pm.globals.set('random_restaurant', randomRestaurant);",
+									"pm.globals.set('random_item_name', randomItem.name);",
+									"pm.globals.set('random_item_price', randomItem.price);"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"order_id\": \"order-{{$randomInt}}\",\n  \"customer\": {\n    \"customer_id\": \"{{random_customer}}\",\n    \"name\": \"Customer {{$randomInt}}\"\n  },\n  \"restaurant_id\": \"{{random_restaurant}}\",\n  \"items\": [\n    {\n      \"name\": \"{{random_item_name}}\",\n      \"price\": {{random_item_price}}\n    }\n  ],\n  \"amount\": {{random_item_price}}\n}"
+						},
+						"url": {
+							"raw": "http://localhost:8001/orders",
+							"protocol": "http",
+							"host": ["localhost"],
+							"port": "8001",
+							"path": ["orders"]
+						}
+					}
+				}
+			]
+		}
+	]
+}
